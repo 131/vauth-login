@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,29 @@ func (v *Vauth) tokenCacheKey() string {
 // tokenCacheFile is the armored cache file for this configuration.
 func (v *Vauth) tokenCacheFile() string {
 	return filepath.Join(v.CacheDir, v.tokenCacheKey()+".creds")
+}
+
+// Logout removes this profile's cached token and forgets the in-memory token.
+// An absent cache is a success. If removal fails, the session stays intact.
+// Logout does not contact Vault or change the SSH agent.
+func (v *Vauth) Logout() error {
+	if !filepath.IsAbs(v.CacheDir) {
+		return errors.New("Vauth token cache directory must be absolute")
+	}
+	file := v.tokenCacheFile()
+	info, err := os.Lstat(file)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("Vauth token cache is not a regular file")
+		}
+		err = os.Remove(file)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove Vauth token cache: %w", err)
+	}
+	v.vaultToken = ""
+	v.connected = false
+	return nil
 }
 
 func (v *Vauth) agentOptions() *sshagentcrypt.Options {

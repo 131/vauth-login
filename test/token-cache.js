@@ -135,6 +135,31 @@ async function fixture(t, options = {}) {
   return {client, seed, read, requests, file, remaining};
 }
 
+test('Logout removes only its cache and treats a missing cache as success', async t => {
+  const {client, requests} = await fixture(t);
+  const first = client({token : 'fixture-token'});
+  const own = first._token_cache_file();
+  const other = own + '.unrelated';
+  fs.mkdirSync(path.dirname(own), {recursive : true});
+  fs.writeFileSync(own, 'fixture');
+  fs.writeFileSync(other, 'fixture');
+  first.Logout();
+  assert.equal(first.VAULT_TOKEN, undefined);
+  assert.equal(fs.existsSync(own), false);
+  assert.equal(fs.existsSync(other), true);
+  assert.doesNotThrow(() => first.Logout());
+  assert.deepEqual(requests, []);
+});
+
+test('Logout failure keeps the current token', async t => {
+  const {client, requests} = await fixture(t);
+  const first = client({token : 'fixture-token'});
+  fs.mkdirSync(first._token_cache_file(), {recursive : true});
+  assert.throws(() => first.Logout(), /not a regular file/);
+  assert.equal(first.VAULT_TOKEN, 'fixture-token');
+  assert.deepEqual(requests, []);
+});
+
 test('login persists a token; a new instance reuses it without logging in', async t => {
   const {client, read, requests, file} = await fixture(t);
   const first = client();
@@ -1116,7 +1141,7 @@ test('Node and Go expose one converged API without compatibility aliases', async
   const v = client();
   assert.equal(Vauth.Version(), require('../package.json').version);
   assert.deepEqual(Object.getOwnPropertyNames(Vauth.prototype).filter(name => name !== 'constructor' && !name.startsWith('_')).sort(),
-    ['Connect', 'LookupSelf', 'RC', 'Request', 'VAULT_ADDR', 'VAULT_TOKEN']);
+    ['Connect', 'Logout', 'LookupSelf', 'RC', 'Request', 'VAULT_ADDR', 'VAULT_TOKEN']);
   assert.equal(Vauth.version, undefined);
   assert.equal(v._vault_url('/auth/token/lookup-self'), v.VAULT_ADDR + '/v1/auth/token/lookup-self');
   assert.equal(v._token_cache_file(), file);

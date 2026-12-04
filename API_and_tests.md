@@ -7,6 +7,7 @@ Node and Go use the same client method names and argument order:
 | Method | Arguments | Result |
 | --- | --- | --- |
 | `Connect` | `renew` | Token |
+| `Logout` | none | Success or a local cache error |
 | `LookupSelf` | `token` | Token metadata |
 | `Request` | `method, path, token, payload, expect` | HTTP status and body |
 
@@ -16,6 +17,12 @@ Default construction remains `new VauthLogin()` in Node and `New()` in Go.
 Go also supports `NewFromRC` for embedding a configuration supplied in memory. The version
 is `VauthLogin.Version()` in Node and the package variable `Version` in Go.
 HTTP/JSON field spelling and native error types remain language-specific.
+
+`Logout()` removes only the current client configuration's cache file, even if
+cache reuse is disabled. A missing file is success. The in-memory token is
+forgotten only after successful cleanup; an error leaves the local session
+unchanged. Logout does not revoke the Vault token, modify the environment or
+use the SSH agent.
 
 ## Read-only client data
 

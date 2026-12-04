@@ -134,6 +134,20 @@ class VauthLogin {
     return path.join(os.homedir(), '.vauth', 'tokens', this._token_cache_key() + '.creds');
   }
 
+  Logout() {
+    const file = this._token_cache_file();
+    try {
+      if(!fs.lstatSync(file).isFile())
+        throw new Error('Vauth token cache is not a regular file');
+      fs.unlinkSync(file);
+    } catch(err) {
+      if(err.code !== 'ENOENT')
+        throw err;
+    }
+    this.#vaultToken = undefined;
+    this._connected = false;
+  }
+
   async _read_token_cache() {
     if(this.#rc.token_cache === false)
       return;
