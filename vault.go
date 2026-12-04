@@ -2,6 +2,7 @@ package vauthlogin
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	sshagentcrypt "github.com/131/ssh-agent-crypt"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
 
@@ -147,16 +149,25 @@ func (v *Vauth) loginVaultSSH(config *SSHAuth) (*auth, error) {
 			return nil, errors.New("Invalid Vault nonce response")
 		}
 		nonce := []byte(challenge.Data.Nonce)
-		signature, err := client.Sign(key, nonce)
+		signedData := nonce
+		securityKey := key.Type() == ssh.KeyAlgoSKED25519 || key.Type() == ssh.KeyAlgoSKECDSA256
+		if securityKey {
+			signedData = securityKeyChallenge(nonce)
+		}
+		signature, err := client.Sign(key, signedData)
 		if err != nil {
 			v.debug("ssh : agent refused to sign with public key %s", key.Comment)
 			continue
+		}
+		wireSignature := signature.Blob
+		if securityKey {
+			wireSignature = ssh.Marshal(signature)
 		}
 		payload := map[string]string{
 			"public_key": key.Type() + " " + base64.StdEncoding.EncodeToString(key.Marshal()),
 			"role":       config.Role,
 			"nonce":      base64.StdEncoding.EncodeToString(nonce),
-			"signature":  base64.StdEncoding.EncodeToString(signature.Blob),
+			"signature":  base64.StdEncoding.EncodeToString(wireSignature),
 		}
 		auth, err := v.loginVault(path, payload)
 		if err != nil {
@@ -166,6 +177,15 @@ func (v *Vauth) loginVaultSSH(config *SSHAuth) (*auth, error) {
 		return auth, nil
 	}
 	return nil, errors.New("Could not login to vault")
+}
+
+// Use an SSHSIG namespace to separate Vault challenges from other uses of the key.
+func securityKeyChallenge(nonce []byte) []byte {
+	digest := sha256.Sum256(nonce)
+	return append([]byte("SSHSIG"), ssh.Marshal(struct {
+		Namespace, Reserved, Hash string
+		Digest                    []byte
+	}{"vault-plugin-auth-ssh", "", "sha256", digest[:]})...)
 }
 
 // LookupSelf validates a token online and returns metadata including entity ID.

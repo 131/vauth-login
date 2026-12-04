@@ -7,7 +7,7 @@
     "vauth-login": "./bin/vauth-login.js"
   },
   "scripts": {
-    "test": "node --test test/token-cache.js",
+    "test": "node --test test/token-cache.js test/ssh-fido.js",
     "eslint": "eslint ."
   },
   "author": "",
@@ -34,6 +34,7 @@
   },
   "files": [
     "index.js",
+    "ssh-agent-wire.js",
     "bin/vauth-login.js",
     "README.md",
     "API_and_tests.md"

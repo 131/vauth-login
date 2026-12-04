@@ -22,6 +22,7 @@ const promiser   = require('nyks/function/promiser');
 
 
 const {createAgent} = require('ssh2/lib/agent');
+const agentWire = require('./ssh-agent-wire');
 const debug = require('debug');
 
 const logger  = {
@@ -273,8 +274,11 @@ class VauthLogin {
   async _login_vault_ssh({path = 'ssh', role}, agent_path = process.env.SSH_AUTH_SOCK) {
     logger.info("Trying to auth as '%s'", role);
 
-    let agent = createAgent(agent_path);
-    let keys = await promiser(chain => agent.getIdentities(chain));
+    // ssh2 drops security-key identities and strips authenticator metadata.
+    // Keep it for the legacy Windows Pageant and Cygwin transports.
+    const windowsPipe = /^[/\\][/\\]\.[/\\]pipe[/\\].+/;
+    const legacy = process.platform === 'win32' && !windowsPipe.test(agent_path) ? createAgent(agent_path) : null;
+    const keys = legacy ? await promiser(chain => legacy.getIdentities(chain)) : await agentWire.identities(agent_path);
 
 
     let auth;
@@ -287,11 +291,13 @@ class VauthLogin {
       if(typeof nonce !== 'string' || !nonce)
         throw new Error('Invalid Vault nonce response');
 
-      const signature =  (await promiser(chain => agent.sign(pubKey, Buffer.from(nonce), {}, chain))).toString('base64');
-      const public_key = pubKey.type + ' ' + pubKey.getPublicSSH().toString('base64');
-      const payload = {public_key, role, nonce : Buffer.from(nonce).toString('base64'), signature};
+      const challenge = Buffer.from(nonce);
+      const public_key = pubKey.type + ' ' + (legacy ? pubKey.getPublicSSH() : pubKey.blob).toString('base64');
       try {
-        auth = await this._login_vault(path, payload);
+        const signed = legacy
+          ? await promiser(chain => legacy.sign(pubKey, challenge, {}, chain))
+          : await agentWire.sign(agent_path, pubKey, challenge);
+        auth = await this._login_vault(path, {public_key, role, nonce : challenge.toString('base64'), signature : signed.toString('base64')});
       } catch(err) {
         logger.debug("ssh : invalid challenge for public key", pubKey.comment);
       }

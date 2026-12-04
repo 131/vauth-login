@@ -194,3 +194,17 @@ and check-scope limitations before interpreting its scores.
 - Code signing, courtesy of Essilor International
 
 ISC license.
+
+### SSH security keys (FIDO)
+
+With a FIDO-aware `vault-plugin-auth-ssh` backend, the native client and the
+Node client using `SSH_AUTH_SOCK` accept `ed25519-sk` and `ecdsa-sk` keys exposed
+by the agent. The same protocol works over a forwarded agent socket: the
+hardware key, touch and PIN stay on the originating computer. Node's legacy
+Windows `pageant` transport is unchanged; use the named pipe or native client
+for FIDO on Windows.
+
+The plugin validates the complete SSH signature, including the signed user
+presence flag and counter. This changes neither the wire format for ordinary
+keys nor the encrypted token-cache key types; a FIDO-only agent can log in but
+cannot use a FIDO key to encrypt the disk cache.
