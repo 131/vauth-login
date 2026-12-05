@@ -1,6 +1,6 @@
 module github.com/131/vauth-login
 
-// version: 1.4.2
+// version: 1.5.0
 
 go 1.22
 
