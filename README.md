@@ -123,11 +123,11 @@ known_vaults:
   - https://vault.partner.example
 ```
 
-SSH authentication uses `SSH_AUTH_SOCK`. Without it, the native Windows binary
-autodiscovers the Pageant (0.75+) named pipe, then the OpenSSH agent pipe.
-Disk caching requires an SSH agent; JWT authentication can still work. The Node
-implementation uses [ssh2](https://github.com/mscdex/ssh2)'s Pageant transport
-when no Windows socket is configured.
+The Node client requires `SSH_AUTH_SOCK` for SSH authentication on every
+platform. On Windows, set it to the named pipe of the intended agent (Pageant
+or OpenSSH). Without a socket, Node disables the disk cache; JWT authentication
+and inherited tokens still work. The native Windows binary retains its own
+Pageant and OpenSSH named-pipe autodiscovery.
 
 ## Tokens and caching
 
@@ -200,9 +200,8 @@ ISC license.
 With a FIDO-aware `vault-plugin-auth-ssh` backend, the native client and the
 Node client using `SSH_AUTH_SOCK` accept `ed25519-sk` and `ecdsa-sk` keys exposed
 by the agent. The same protocol works over a forwarded agent socket: the
-hardware key, touch and PIN stay on the originating computer. Node's legacy
-Windows `pageant` transport is unchanged; use the named pipe or native client
-for FIDO on Windows.
+hardware key, touch and PIN stay on the originating computer. On Windows,
+point `SSH_AUTH_SOCK` at the agent's named pipe when using Node.
 
 The plugin validates the complete SSH signature, including the signed user
 presence flag and counter. This changes neither the wire format for ordinary

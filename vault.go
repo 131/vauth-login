@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	sshagentcrypt "github.com/131/ssh-agent-crypt"
+	sshagentcrypt "github.com/131/ssh-agent-crypt/v2"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )

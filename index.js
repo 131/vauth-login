@@ -4,12 +4,12 @@ const os   = require('os');
 const fs    = require('fs');
 const path  = require('path');
 const {createHash, randomUUID} = require('crypto');
+const net = require('net');
 const {encrypt, decrypt} = require('ssh-agent-crypt');
 
 const {parse} = require('yaml');
 const semver     = require('semver');
 const trim       = require('mout/string/trim');
-const eachLimit = require('nyks/async/eachLimit');
 const walk       = require('nyks/object/walk');
 const structuredClone = require('nyks/object/structuredClone');
 const freeze     = require('nyks/object/freeze');
@@ -18,11 +18,9 @@ const humanDiff  = require('nyks/date/humanDiff');
 const request    = require('nyks/http/request');
 const drain      = require('nyks/stream/drain');
 const replaceEnv = require('nyks/string/replaceEnv');
-const promiser   = require('nyks/function/promiser');
 
 
-const {createAgent} = require('ssh2/lib/agent');
-const agentWire = require('./ssh-agent-wire');
+const Agent = require('ssh-agent-js/client');
 const debug = require('debug');
 
 const logger  = {
@@ -41,6 +39,17 @@ const normalizeAddr = addr => trim(String(addr || ''), '/');
 function loadRC(file, env = process.env) {
   const rc = parse(fs.readFileSync(file, 'utf8'));
   return walk(Object.fromEntries(RC_KEYS.filter(key => rc && Object.hasOwn(rc, key)).map(key => [key, rc[key]])), v => replaceEnv(v, {env}));
+}
+
+function securityKeyChallenge(nonce) {
+  const digest = createHash('sha256').update(nonce).digest();
+  const fields = ['vault-plugin-auth-ssh', '', 'sha256', digest].map(value => {
+    const field = Buffer.from(value);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(field.length);
+    return Buffer.concat([length, field]);
+  });
+  return Buffer.concat([Buffer.from('SSHSIG'), ...fields]);
 }
 
 class HTTPError extends Error {
@@ -93,7 +102,7 @@ class VauthLogin {
     if(typeof this.#rc.ssh_auth?.role === 'string')
       this.#rc.ssh_auth.role = this.#rc.ssh_auth.role.toLowerCase();
     this.#rc.document = snapshot;
-    if(!process.env.SSH_AUTH_SOCK && process.platform !== 'win32')
+    if(!process.env.SSH_AUTH_SOCK)
       this.#rc.token_cache = false;
 
     this.#VAULT_ADDR = this.#rc.vault_addr || process.env.VAULT_ADDR; //might be null
@@ -240,12 +249,14 @@ class VauthLogin {
     }
 
     if(!token) {
-      const agent_path = process.env.SSH_AUTH_SOCK || (process.platform === 'win32' ? 'pageant' : null);
+      const agent_path = process.env.SSH_AUTH_SOCK;
       if(ssh_auth && agent_path) {
         metadata = await this._login_vault_ssh({...ssh_auth}, agent_path);
       } else if(jwt_auth && jwt_auth.jwt) {
         const {path, jwt, role} = jwt_auth;
         metadata = await this._login_vault(path || 'jwt', {jwt, role});
+      } else if(ssh_auth) {
+        throw new Error('SSH_AUTH_SOCK is required for SSH authentication');
       }
       token = metadata && metadata.client_token;
       if(!token && (renew || had_token))
@@ -273,42 +284,33 @@ class VauthLogin {
 
   async _login_vault_ssh({path = 'ssh', role}, agent_path = process.env.SSH_AUTH_SOCK) {
     logger.info("Trying to auth as '%s'", role);
+    const socket = net.connect(agent_path);
+    const agent = new Agent(socket);
+    try {
+      for(const key of Object.values(await agent.list_keys())) {
+        const {body} = await this.Request('GET', `auth/${path}/nonce`, '', null, 200);
+        const {data : {nonce} = {}} = JSON.parse(body);
+        if(typeof nonce !== 'string' || !nonce)
+          throw new Error('Invalid Vault nonce response');
 
-    // ssh2 drops security-key identities and strips authenticator metadata.
-    // Keep it for the legacy Windows Pageant and Cygwin transports.
-    const windowsPipe = /^[/\\][/\\]\.[/\\]pipe[/\\].+/;
-    const legacy = process.platform === 'win32' && !windowsPipe.test(agent_path) ? createAgent(agent_path) : null;
-    const keys = legacy ? await promiser(chain => legacy.getIdentities(chain)) : await agentWire.identities(agent_path);
-
-
-    let auth;
-    await eachLimit(keys, 1, async (pubKey) => {
-      if(auth)
-        return;
-
-      const {body} = await this.Request('GET', `auth/${path}/nonce`, '', null, 200);
-      const {data : {nonce} = {}} = JSON.parse(body);
-      if(typeof nonce !== 'string' || !nonce)
-        throw new Error('Invalid Vault nonce response');
-
-      const challenge = Buffer.from(nonce);
-      const public_key = pubKey.type + ' ' + (legacy ? pubKey.getPublicSSH() : pubKey.blob).toString('base64');
-      try {
-        const signed = legacy
-          ? await promiser(chain => legacy.sign(pubKey, challenge, {}, chain))
-          : await agentWire.sign(agent_path, pubKey, challenge);
-        auth = await this._login_vault(path, {public_key, role, nonce : challenge.toString('base64'), signature : signed.toString('base64')});
-      } catch(err) {
-        logger.debug("ssh : invalid challenge for public key", pubKey.comment);
+        const challenge = Buffer.from(nonce);
+        const fido = ['sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'].includes(key.type);
+        const message = fido ? securityKeyChallenge(challenge) : challenge;
+        const public_key = key.type + ' ' + key.ssh_key;
+        try {
+          const {signature, wire} = await agent.sign(key.blob, message);
+          const proof = fido ? wire : signature;
+          return await this._login_vault(path, {public_key, role, nonce : challenge.toString('base64'), signature : proof.toString('base64')});
+        } catch(err) {
+          logger.debug('ssh : invalid challenge for public key', key.comment);
+        }
       }
-    });
-
-
-    if(!auth || !auth.client_token)
-      throw `Could not login to vault`;
-
-    return auth;
+    } finally {
+      socket.destroy();
+    }
+    throw new Error('Could not login to vault');
   }
+
   async LookupSelf(token = this.#vaultToken) {
     const {body} = await this.Request('GET', 'auth/token/lookup-self', token, null, 200);
     const response = JSON.parse(body).data;

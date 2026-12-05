@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	sshagentcrypt "github.com/131/ssh-agent-crypt"
+	sshagentcrypt "github.com/131/ssh-agent-crypt/v2"
 )
 
 // tokenCache is the clear content of ~/.vauth/tokens/<key>.creds.

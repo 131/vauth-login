@@ -825,7 +825,7 @@ for(const selected of ['identity', 'mail', 'default']) {
   });
 }
 
-test('Windows keeps cache enabled and selects Pageant without SSH_AUTH_SOCK', async t => {
+test('Windows requires an explicit agent pipe for SSH and token caching', async t => {
   const {client, file} = await fixture(t);
   const home = path.dirname(path.dirname(path.dirname(file)));
   const rc = path.join(home, 'foundry.vauthrc');
@@ -834,19 +834,23 @@ test('Windows keeps cache enabled and selects Pageant without SSH_AUTH_SOCK', as
   const script = `const Vauth = require(${JSON.stringify(module_path)});
     Object.defineProperty(process, 'platform', {value: 'win32'});
     const instance = new Vauth();
-    const result = {cacheDisabled: instance.RC.token_cache === false, role: instance.RC.ssh_auth.role};
-    instance._read_token_cache = async () => undefined;
+    const result = {readCache: false, role: instance.RC.ssh_auth.role};
+    instance._token_cache_file = () => { result.readCache = true; throw new Error('Test does not access the disk'); };
     instance._save_cached_token = async () => {};
     instance._login_vault_ssh = async (auth, agent) => {
       result.agent = agent;
       return {client_token: 'windows-test-token', lease_duration: 86400, renewable: true};
     };
-    instance.Connect().then(() => process.stdout.write(JSON.stringify(result))).catch(() => process.exit(1));`;
-  const output = await exec(process.execPath, ['-e', script], {
-    cwd : home,
-    env : {...process.env, VAUTHRC : rc, VAULT_TOKEN : '', SSH_AUTH_SOCK : ''},
+    instance.Connect().catch(err => { result.error = err.message; })
+      .then(() => process.stdout.write(JSON.stringify(result)));`;
+  const env = {...process.env, VAUTHRC : rc, VAULT_TOKEN : '', SSH_AUTH_SOCK : ''};
+  const missing = await exec(process.execPath, ['-e', script], {cwd : home, env});
+  assert.deepEqual(JSON.parse(missing.stdout), {
+    readCache : false, role : 'windows-role', error : 'SSH_AUTH_SOCK is required for SSH authentication',
   });
-  assert.deepEqual(JSON.parse(output.stdout), {cacheDisabled : false, role : 'windows-role', agent : 'pageant'});
+  const pipe = '\\\\.\\pipe\\agent-test';
+  const configured = await exec(process.execPath, ['-e', script], {cwd : home, env : {...env, SSH_AUTH_SOCK : pipe}});
+  assert.deepEqual(JSON.parse(configured.stdout), {readCache : true, role : 'windows-role', agent : pipe});
 });
 
 

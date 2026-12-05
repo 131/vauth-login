@@ -43,7 +43,9 @@ own state after `super()`.
 
 Node construction keeps the normal environment and file flow: `VAUTHRC`,
 `./.vauthrc`, then `~/.vauthrc`. Home and cache paths use the native user home;
-agent selection reads `SSH_AUTH_SOCK` at use time.
+agent selection reads `SSH_AUTH_SOCK` at use time on every platform. Node does
+not discover an agent by itself; SSH authentication requires this variable
+and an instance constructed without it disables disk token caching.
 
 ## Node
 

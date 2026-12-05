@@ -17,8 +17,8 @@
     "mout": "^1.2.4",
     "nyks": "^6.18.0",
     "semver": "^7.5.4",
-    "ssh-agent-crypt": "^1.4.4",
-    "ssh2": "^1.16.0",
+    "ssh-agent-crypt": "^2.0.0",
+    "ssh-agent-js": "^3.0.0",
     "yaml": "^2.6.1"
   },
   "devDependencies": {
@@ -34,7 +34,6 @@
   },
   "files": [
     "index.js",
-    "ssh-agent-wire.js",
     "bin/vauth-login.js",
     "README.md",
     "API_and_tests.md"

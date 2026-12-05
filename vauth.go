@@ -15,7 +15,7 @@ import (
 	"time"
 
 	nyksdate "github.com/131/nyks/v6/date"
-	sshagentcrypt "github.com/131/ssh-agent-crypt"
+	sshagentcrypt "github.com/131/ssh-agent-crypt/v2"
 	"github.com/Masterminds/semver/v3"
 )
 

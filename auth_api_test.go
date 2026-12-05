@@ -349,7 +349,7 @@ func TestCacheCompositionMatchesNodeSDK(t *testing.T) {
 	if err != nil {
 		t.Skip("Node is not installed")
 	}
-	if exec.Command(node, "-e", "require.resolve('ssh2')").Run() != nil {
+	if exec.Command(node, "-e", "require.resolve('ssh-agent-js/client')").Run() != nil {
 		t.Skip("npm dependencies are not installed")
 	}
 	cases := []string{

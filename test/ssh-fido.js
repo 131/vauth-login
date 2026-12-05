@@ -35,12 +35,14 @@ test('FIDO login preserves flags and counter through a forwarded-agent socket', 
       buffer = Buffer.concat([buffer, chunk]);
       if(buffer.length < 4 || buffer.length < 4 + buffer.readUInt32BE())
         return;
-      const req = buffer.subarray(4);
+      const length = buffer.readUInt32BE();
+      const req = buffer.subarray(4, 4 + length);
+      buffer = buffer.subarray(4 + length);
       seen.push(req);
       const result = req[0] === 11 ? Buffer.concat([Buffer.from([12]), uint32(1), field(key), field('fixture')])
         : Buffer.concat([Buffer.from([14]), field(signature)]);
       socket.write(uint32(result.length));
-      socket.end(result);
+      socket.write(result);
     });
   });
   agent.listen(address);
